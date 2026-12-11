@@ -21,8 +21,8 @@ services:
         depends_on:
             redis:
                 condition: service_healthy
-        # The runtime image has no curl/wget, so probe /up with bash's /dev/tcp.
-        # start_period covers the startup rates:update, which retries for ~15s.
+        # The runtime image has no curl or wget, so probe /up through bash /dev/tcp...
+        # start_period covers the startup rates:update, which may retry for up to 15s...
         healthcheck:
             test:
                 - CMD

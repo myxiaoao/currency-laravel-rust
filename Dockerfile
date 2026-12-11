@@ -1,4 +1,4 @@
-# Dependency caching with cargo-chef: the cook layer only rebuilds when Cargo.toml/Cargo.lock change
+# Cook dependencies in their own layer so source-only changes skip recompiling them...
 FROM lukemathwalker/cargo-chef:latest-rust-1-slim-bookworm AS chef
 WORKDIR /app
 
