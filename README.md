@@ -14,6 +14,7 @@ This is a port of [currency-converter-api](https://github.com/myxiaoao/currency-
 - Exact decimals (`laravel::numeric::Decimal`), never floating point
 - Derived rates quoted to 6 significant figures and amounts rounded to the currency's ISO 4217 minor unit, with configurable half-up or half-even rounding
 - Redis-backed cache through Laravel's cache API, with an in-memory store for tests
+- Per-client rate limiting and HTTP caching (`Cache-Control`, `ETag`) for `/api/*`
 - Gzip compression, CORS for `/api/*`, structured JSON errors, and graceful shutdown from the framework
 
 ## Requirements
@@ -151,6 +152,18 @@ Laravel's [health route](https://laravel.com/rust/docs/routing#the-health-route)
 
 The service's name, version, and endpoints.
 
+### Rate limiting
+
+Each client may send `API_RATE_LIMIT` requests a minute (60 by default) to `/api/*`. `/`, `/health`, and `/up` aren't limited. Every `/api` response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A client over the limit gets a `429` with a `Retry-After` header saying how many seconds to wait. The limit is a token bucket, so a client may burst through its allowance and then regains one request every `60 / API_RATE_LIMIT` seconds.
+
+Clients are told apart by IP address. The counters live in the cache, so every instance sharing the same Redis (and `CACHE_PREFIX`) shares each client's allowance.
+
+Behind a load balancer or reverse proxy, every request arrives from the proxy's address, so all clients would share one allowance. Set `TRUSTED_PROXIES` to the proxy's addresses or networks, such as `10.0.0.0/8`, and the client's address is read from `X-Forwarded-For` instead. `*` trusts whichever proxy calls the API; with a CDN in front of the load balancer, list every proxy's network instead. Without `TRUSTED_PROXIES`, `X-Forwarded-*` headers are ignored, because any client could forge them.
+
+### Caching
+
+Successful responses from `/api/latest`, `/api/convert`, and `/api/currencies` carry `Cache-Control: public, max-age=600` and an `ETag`, so browsers and CDNs may reuse them for 10 minutes. The rates are polled hourly and change once a day, so this delays new rates by at most 10 minutes. A request whose `If-None-Match` lists the current `ETag` gets a `304 Not Modified` without a body. Errors are never marked as cacheable.
+
 ### Errors
 
 Errors are JSON with a `message`:
@@ -159,6 +172,7 @@ Errors are JSON with a `message`:
 | --- | --- |
 | `400` | A query parameter is missing or invalid. The response lists each field under `errors`. |
 | `404` | A currency isn't in the ECB's rates. |
+| `429` | The client has sent too many requests. See [rate limiting](#rate-limiting). |
 | `503` | No rates have been fetched yet. |
 
 ```json
@@ -184,6 +198,8 @@ Settings come from environment variables or `.env`. See `.env.example`.
 | `REDIS_URL` | The Redis server | `redis://127.0.0.1:6379` |
 | `REDIS_CACHE_DB` | The Redis database for the cache | `1` |
 | `CACHE_STORE` | `redis`, or `memory` for a single process | `memory` |
+| `API_RATE_LIMIT` | How many requests a minute each client may send to `/api/*`. At least `1`. | `60` |
+| `TRUSTED_PROXIES` | Comma-separated IP addresses or networks of the proxies in front of the API, or `*`. The API refuses to start if an entry isn't an address or network. | None |
 | `ECB_URL` | The ECB daily feed | ECB's `eurofxref-daily.xml` |
 | `CURRENCY_ROUNDING` | How derived rates and amounts round halves: `half_up` or `half_even` | `half_up` |
 | `RATES_STALE_AFTER_DAYS` | How many weekdays may pass after the rates' date before `/health` reports them as `stale` | `3` |
@@ -201,12 +217,12 @@ The ECB quotes every rate against EUR. To convert USD to JPY, the API divides th
 
 ```
 src/
-├── app.rs                     # Routing and middleware
-├── config/                    # CORS, currency, rates, and ECB config sections
+├── app.rs                     # Routing, middleware, rate limiting, and trusted proxies
+├── config/                    # CORS, currency, rates, HTTP, and ECB config sections
 ├── console/                   # The rates:update command and the schedule
 ├── http/handlers/             # rates, conversions, currencies, health, home
 ├── routes/
-│   ├── api.rs                 # /api/latest, /api/convert, /api/currencies
+│   ├── api.rs                 # /api/latest, /api/convert, /api/currencies, cache headers
 │   └── status.rs              # /, /health
 ├── services/ecb.rs            # ECB feed client and parser
 ├── support/exchange_rates.rs  # Rates, conversion, and rebasing
@@ -230,6 +246,7 @@ Build a release binary with `cargo build --release`, or use the `Dockerfile`. In
 
 - Set `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, `APP_KEY`, `REDIS_URL`, and `CACHE_STORE=redis`.
 - Listen on all interfaces with `SERVER_HOST=0.0.0.0` when running in a container.
+- Behind a load balancer, set `TRUSTED_PROXIES` so each client gets its own [rate limit](#rate-limiting).
 - Run `rates:update` once on deploy, and run the scheduler with a cron entry (`* * * * * ./currency-converter-api schedule:run`) or a `schedule:work` process.
 
 See Laravel's [deployment guide](https://laravel.com/rust/docs/deployment) for more.
