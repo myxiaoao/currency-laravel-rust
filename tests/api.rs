@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 
 use app::support::ExchangeRates;
 
@@ -20,21 +21,100 @@ async fn store_rates() -> laravel::Result<()> {
 
 #[laravel::test]
 async fn the_root_lists_the_endpoints(app: Application) {
-    app.get("/").await.assert_ok().assert_json(
-        json!({ "status": "ok", "endpoints": { "convert": "GET /api/convert?from=<FROM>&to=<TO>&amount=<AMOUNT>" } }),
-    );
+    app.get("/").await.assert_ok().assert_json(json!({
+        "status": "ok",
+        "endpoints": {
+            "convert": "GET /api/convert?from=<FROM>&to=<TO>&amount=<AMOUNT>",
+            "currencies": "GET /api/currencies",
+        },
+    }));
 }
 
 #[laravel::test]
 async fn the_health_check_reports_the_last_update(app: Application) -> laravel::Result<()> {
-    app.get("/health")
-        .await
-        .assert_ok()
-        .assert_exact_json(json!({ "status": "ok", "cache": "healthy", "last_update": null }));
+    app.get("/health").await.assert_ok().assert_exact_json(json!({
+        "status": "ok",
+        "cache": "healthy",
+        "last_update": null,
+        "stale": true,
+    }));
 
     store_rates().await?;
 
     app.get("/health").await.assert_json_path("last_update", "2024-12-04");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn rates_go_stale_after_three_weekdays_without_an_update(app: Application) -> laravel::Result<()> {
+    store_rates().await?;
+
+    // Thursday, Friday, and Monday have passed since Wednesday's rates...
+    app.travel_to("2024-12-09T12:00:00Z".parse::<Timestamp>()?);
+
+    app.get("/health")
+        .await
+        .assert_json_path("cache", "healthy")
+        .assert_json_path("stale", false);
+
+    app.travel(1.day());
+
+    app.get("/health")
+        .await
+        .assert_json_path("status", "ok")
+        .assert_json_path("last_update", "2024-12-04")
+        .assert_json_path("stale", true);
+
+    Ok(())
+}
+
+fn lenient_staleness() -> Application {
+    app::testing::configure()
+        .with_env("RATES_STALE_AFTER_DAYS", "5")
+        .create()
+}
+
+#[laravel::test(app = lenient_staleness)]
+async fn the_staleness_threshold_may_be_configured(app: Application) -> laravel::Result<()> {
+    store_rates().await?;
+
+    app.travel_to("2024-12-10T12:00:00Z".parse::<Timestamp>()?);
+
+    app.get("/health").await.assert_json_path("stale", false);
+
+    app.travel(2.days());
+
+    app.get("/health").await.assert_json_path("stale", true);
+
+    Ok(())
+}
+
+fn unreachable_cache() -> Application {
+    app::testing::configure()
+        .with_envs([("CACHE_STORE", "redis"), ("REDIS_URL", "redis://127.0.0.1:1")])
+        .create()
+}
+
+#[laravel::test(app = unreachable_cache)]
+async fn the_health_check_reports_an_unreachable_cache(app: Application) {
+    app.get("/health").await.assert_ok().assert_exact_json(json!({
+        "status": "ok",
+        "cache": "unhealthy",
+        "last_update": null,
+        "stale": true,
+    }));
+}
+
+#[laravel::test]
+async fn supported_currencies_include_the_base(app: Application) -> laravel::Result<()> {
+    store_rates().await?;
+
+    app.get("/api/currencies").await.assert_ok().assert_exact_json(json!({
+        "date": "2024-12-04",
+        "base": "EUR",
+        "currencies": ["EUR", "GBP", "JPY", "USD"],
+    }));
 
     Ok(())
 }
@@ -165,4 +245,9 @@ async fn nothing_is_served_before_the_first_update(app: Application) {
     app.get("/api/convert?from=USD&to=EUR&amount=1")
         .await
         .assert_status(503);
+
+    app.get("/api/currencies")
+        .await
+        .assert_status(503)
+        .assert_json(json!({ "message": "No exchange rates available. Please try again later." }));
 }

@@ -10,6 +10,7 @@ pub async fn show() -> Json<Value> {
             "health": "GET /health",
             "latest_rates": "GET /api/latest?base=<CURRENCY>",
             "convert": "GET /api/convert?from=<FROM>&to=<TO>&amount=<AMOUNT>",
+            "currencies": "GET /api/currencies",
         },
     }))
 }

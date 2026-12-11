@@ -104,6 +104,22 @@ curl "http://localhost:8000/api/convert?from=USD&to=EUR&amount=100.50"
 
 Currency codes are case-insensitive. Every number is a decimal string, so no precision is lost in JSON.
 
+### `GET /api/currencies`
+
+The currencies you can quote and convert: EUR plus every currency in the latest ECB rates, sorted.
+
+```bash
+curl "http://localhost:8000/api/currencies"
+```
+
+```json
+{
+  "date": "2024-12-04",
+  "base": "EUR",
+  "currencies": ["EUR", "GBP", "JPY", "USD"]
+}
+```
+
 ### Precision and rounding
 
 - **Published rates** in `/api/latest` without `base` are returned exactly as the ECB publishes them.
@@ -115,11 +131,17 @@ The ECB publishes its reference rates for information only; they aren't transact
 
 ### `GET /health`
 
-Whether the rate cache is reachable, and the date of the stored rates.
+Whether the rate cache is reachable, the date of the stored rates, and whether they are stale.
 
 ```json
-{ "status": "ok", "cache": "healthy", "last_update": "2024-12-04" }
+{ "status": "ok", "cache": "healthy", "last_update": "2024-12-04", "stale": false }
 ```
+
+- `status` is always `ok` while the application is serving requests.
+- `cache` is `unhealthy` when the cache can't be read, and `last_update` is then `null`.
+- `stale` is `true` once more than `RATES_STALE_AFTER_DAYS` weekdays (3 by default) have passed since `last_update`. The ECB publishes on weekdays only, so weekends never count; the default also absorbs the Easter holidays and the hours before each day's update. `stale` is also `true` whenever `last_update` is `null`, because no rates have been stored or the cache can't be read.
+
+Alert on `stale` or `cache` rather than `status`.
 
 ### `GET /up`
 
@@ -164,6 +186,7 @@ Settings come from environment variables or `.env`. See `.env.example`.
 | `CACHE_STORE` | `redis`, or `memory` for a single process | `memory` |
 | `ECB_URL` | The ECB daily feed | ECB's `eurofxref-daily.xml` |
 | `CURRENCY_ROUNDING` | How derived rates and amounts round halves: `half_up` or `half_even` | `half_up` |
+| `RATES_STALE_AFTER_DAYS` | How many weekdays may pass after the rates' date before `/health` reports them as `stale` | `3` |
 | `LOG_LEVEL` | The log level | `info` |
 
 ## How it works
@@ -179,11 +202,11 @@ The ECB quotes every rate against EUR. To convert USD to JPY, the API divides th
 ```
 src/
 ├── app.rs                     # Routing and middleware
-├── config/                    # CORS and the ECB config section
+├── config/                    # CORS, currency, rates, and ECB config sections
 ├── console/                   # The rates:update command and the schedule
-├── http/handlers/             # rates, conversions, health, home
+├── http/handlers/             # rates, conversions, currencies, health, home
 ├── routes/
-│   ├── api.rs                 # /api/latest, /api/convert
+│   ├── api.rs                 # /api/latest, /api/convert, /api/currencies
 │   └── status.rs              # /, /health
 ├── services/ecb.rs            # ECB feed client and parser
 ├── support/exchange_rates.rs  # Rates, conversion, and rebasing

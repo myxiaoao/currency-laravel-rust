@@ -85,6 +85,28 @@ impl ExchangeRates {
         cache::put(CACHE_KEY, self, 30.days()).await
     }
 
+    pub fn currencies(&self) -> Vec<String> {
+        let mut currencies: Vec<String> = self.rates.keys().chain([&self.base]).cloned().collect();
+        currencies.sort();
+
+        currencies
+    }
+
+    // The ECB publishes only on weekdays, so weekends never count against the rates...
+    pub fn is_stale(&self, after_days: usize) -> bool {
+        let today = laravel::time::today();
+
+        let days_old = self
+            .date
+            .series(1.day())
+            .skip(1)
+            .take_while(|day| *day <= today)
+            .filter(|day| day.is_weekday())
+            .count();
+
+        days_old > after_days
+    }
+
     pub fn convert(&self, from: &str, to: &str, amount: Decimal, rounding: Rounding) -> Result<Conversion, RateError> {
         let from_rate = self.rate(from)?;
         let to_rate = self.rate(to)?;
