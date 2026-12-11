@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
-use laravel::http::client;
+use laravel::http::client::{self, Backoff};
 use laravel::numeric::Decimal;
+use laravel::prelude::*;
 use serde::Deserialize;
 
 use crate::config::services::Ecb;
@@ -9,7 +10,11 @@ use crate::support::ExchangeRates;
 
 pub async fn daily_rates() -> laravel::Result<ExchangeRates> {
     let url = laravel::config().section::<Ecb>().url.clone();
-    let response = client::get(url).ensure_successful().await?;
+    let response = client::get(url)
+        .ensure_successful()
+        .retry(3, Backoff::exponential(200.milliseconds()))
+        .total_timeout(15.seconds())
+        .await?;
 
     Ok(parse(&response.text())?)
 }

@@ -41,3 +41,35 @@ async fn the_command_fails_when_the_ecb_is_down(app: Application) -> laravel::Re
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_command_retries_a_transient_ecb_failure(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("ecb.europa.eu/*", client::sequence().push(500).push(FEED));
+
+    app.command("rates:update").await.assert_successful();
+
+    http.assert_sent_count(2);
+    assert!(ExchangeRates::cached().await?.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_command_gives_up_after_repeated_ecb_failures(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("ecb.europa.eu/*", 503);
+
+    app.command("rates:update").await.assert_failed();
+
+    http.assert_sent_count(3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn rates_update_is_scheduled_hourly(app: Application) {
+    app.command("schedule:list --json")
+        .await
+        .assert_successful()
+        .assert_output_contains("rates:update")
+        .assert_output_contains("0 * * * *");
+}

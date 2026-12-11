@@ -8,7 +8,7 @@ This is a port of [currency-converter-api](https://github.com/myxiaoao/currency-
 
 ## Features
 
-- Daily reference rates from the ECB, refreshed by the Laravel scheduler at 15:00 UTC
+- Daily reference rates from the ECB, refreshed hourly by the Laravel scheduler
 - Conversion between any two currencies through a direct cross rate, with no full rebase per request
 - Rates quoted against any base currency
 - Exact decimals (`laravel::numeric::Decimal`), never floating point
@@ -30,7 +30,7 @@ This is a port of [currency-converter-api](https://github.com/myxiaoao/currency-
 docker compose up -d
 ```
 
-This starts Redis, the API on `http://localhost:8000`, and a scheduler that refreshes the rates every day. The API loads today's rates when it starts.
+This starts Redis, the API on `http://localhost:8000`, and a scheduler that refreshes the rates every hour. The API loads today's rates when it starts.
 
 ### Running locally
 
@@ -167,7 +167,7 @@ Settings come from environment variables or `.env`. See `.env.example`.
 ## How it works
 
 1. `rates:update` (`src/console/update_rates.rs`) downloads the ECB's XML feed, parses it (`src/services/ecb.rs`), and stores the rates in the cache for 30 days, so they outlive weekends and holidays.
-2. The schedule in `src/console/mod.rs` runs `rates:update` every day at 15:00 UTC, shortly after the ECB publishes.
+2. The schedule in `src/console/mod.rs` runs `rates:update` every hour, so the new rates are picked up soon after the ECB publishes (the feed is fetched with retries).
 3. The handlers in `src/http/handlers/` read the cached rates and convert or rebase them with `ExchangeRates` (`src/support/exchange_rates.rs`).
 
 The ECB quotes every rate against EUR. To convert USD to JPY, the API divides the two EUR rates: `result = amount × (EUR → JPY) / (EUR → USD)`, rounded to whole yen.
