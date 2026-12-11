@@ -158,7 +158,7 @@ Each client may send `API_RATE_LIMIT` requests a minute (60 by default) to `/api
 
 Clients are told apart by IP address. The counters live in the cache, so every instance sharing the same Redis (and `CACHE_PREFIX`) shares each client's allowance.
 
-Behind a load balancer or reverse proxy, every request arrives from the proxy's address, so all clients would share one allowance. Set `TRUSTED_PROXIES` to the proxy's addresses or networks, such as `10.0.0.0/8`, and the client's address is read from `X-Forwarded-For` instead. `*` trusts whichever proxy calls the API; with a CDN in front of the load balancer, list every proxy's network instead. Without `TRUSTED_PROXIES`, `X-Forwarded-*` headers are ignored, because any client could forge them.
+Behind a load balancer or reverse proxy, every request arrives from the proxy's address, so all clients would share one allowance. Set `TRUSTED_PROXIES` to the proxy's addresses or networks, such as `10.0.0.0/8`, and the client's address is read from `X-Forwarded-For` instead. `*` trusts whichever proxy calls the API; with a CDN in front of the load balancer, list every proxy's network instead. Without `TRUSTED_PROXIES`, `X-Forwarded-*` headers are ignored, because any client could forge them, even on Laravel Cloud. So set `TRUSTED_PROXIES` whenever the API runs behind Laravel Cloud or another load balancer; on Laravel Cloud, `*` is enough as long as the API can only be reached through the platform's entry point.
 
 ### Caching
 

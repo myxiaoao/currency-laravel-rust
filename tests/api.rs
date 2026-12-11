@@ -408,3 +408,28 @@ async fn trusted_proxies_identify_clients_by_their_forwarded_address(app: Applic
 
     Ok(())
 }
+
+fn on_laravel_cloud() -> Application {
+    app::testing::configure()
+        .with_envs([("API_RATE_LIMIT", "1"), ("LARAVEL_CLOUD", "true")])
+        .create()
+}
+
+#[laravel::test(app = on_laravel_cloud)]
+async fn forwarded_addresses_are_ignored_on_laravel_cloud_unless_proxies_are_trusted(
+    app: Application,
+) -> laravel::Result<()> {
+    store_rates().await?;
+
+    app.get("/api/latest")
+        .header("x-forwarded-for", "203.0.113.1")
+        .await
+        .assert_ok();
+
+    app.get("/api/latest")
+        .header("x-forwarded-for", "203.0.113.2")
+        .await
+        .assert_status(429);
+
+    Ok(())
+}

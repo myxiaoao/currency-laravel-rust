@@ -12,6 +12,7 @@ pub async fn daily_rates() -> laravel::Result<ExchangeRates> {
     let url = laravel::config().section::<Ecb>().url.clone();
     let response = client::get(url)
         .ensure_successful()
+        .timeout(4.seconds())
         .retry(3, Backoff::exponential(200.milliseconds()))
         .total_timeout(15.seconds())
         .await?;

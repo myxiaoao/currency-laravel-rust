@@ -18,6 +18,9 @@ services:
             APP_URL: http://localhost:8000
             REDIS_URL: redis://redis:6379
             LOG_LEVEL: info
+            API_RATE_LIMIT: ${API_RATE_LIMIT:-60}
+            TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+            RATES_STALE_AFTER_DAYS: ${RATES_STALE_AFTER_DAYS:-3}
         depends_on:
             redis:
                 condition: service_healthy
