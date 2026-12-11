@@ -32,6 +32,8 @@ docker compose up -d
 
 This starts Redis, the API on `http://localhost:8000`, and a scheduler that refreshes the rates every hour. The API loads today's rates when it starts.
 
+The `app` service has a healthcheck on `/up`, and `docker compose ps` reports it as `healthy` once the API is serving. The `Dockerfile` uses [cargo-chef](https://github.com/LukeMathwalker/cargo-chef) so dependencies are cached in their own layer and only rebuild when `Cargo.toml` or `Cargo.lock` change.
+
 ### Running locally
 
 ```bash

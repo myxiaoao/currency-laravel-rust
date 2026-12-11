@@ -1,12 +1,21 @@
-# Build stage
-FROM rust:1-slim-bookworm AS builder
-
+# Dependency caching with cargo-chef: the cook layer only rebuilds when Cargo.toml/Cargo.lock change
+FROM lukemathwalker/cargo-chef:latest-rust-1-slim-bookworm AS chef
 WORKDIR /app
 
+FROM chef AS planner
 COPY Cargo.toml Cargo.lock ./
 COPY .cargo ./.cargo
 COPY src ./src
+RUN cargo chef prepare --recipe-path recipe.json
 
+# Build stage
+FROM chef AS builder
+COPY --from=planner /app/recipe.json recipe.json
+COPY .cargo ./.cargo
+RUN cargo chef cook --release --locked --recipe-path recipe.json
+
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
 RUN cargo build --release --locked
 
 # Runtime stage
