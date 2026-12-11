@@ -175,7 +175,7 @@ src/
 ├── services/ecb.rs            # ECB feed client and parser
 ├── support/exchange_rates.rs  # Rates, conversion, and rebasing
 └── testing.rs                 # Test application overrides
-tests/                         # HTTP and command feature tests
+tests/                         # Feature, command, and unit tests (#[laravel::test])
 ```
 
 ## Development
