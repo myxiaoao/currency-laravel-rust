@@ -12,6 +12,7 @@ This is a port of [currency-converter-api](https://github.com/myxiaoao/currency-
 - Conversion between any two currencies through a direct cross rate, with no full rebase per request
 - Rates quoted against any base currency
 - Exact decimals (`laravel::numeric::Decimal`), never floating point
+- Derived rates quoted to 6 significant figures and amounts rounded to the currency's ISO 4217 minor unit, with configurable half-up or half-even rounding
 - Redis-backed cache through Laravel's cache API, with an in-memory store for tests
 - Gzip compression, CORS for `/api/*`, structured JSON errors, and graceful shutdown from the framework
 
@@ -67,9 +68,9 @@ curl "http://localhost:8000/api/latest?base=USD"
   "date": "2024-12-04",
   "base": "USD",
   "rates": {
-    "EUR": "0.9523809523809523809523809524",
-    "GBP": "0.8095238095238095238095238095",
-    "JPY": "150.6666666666666666666666666667"
+    "EUR": "0.952381",
+    "GBP": "0.809524",
+    "JPY": "150.667"
   }
 }
 ```
@@ -93,13 +94,22 @@ curl "http://localhost:8000/api/convert?from=USD&to=EUR&amount=100.50"
   "from": "USD",
   "to": "EUR",
   "amount": "100.50",
-  "result": "95.7142857142857142857142857162",
-  "rate": "0.9523809523809523809523809524",
+  "result": "95.71",
+  "rate": "0.952381",
   "date": "2024-12-04"
 }
 ```
 
-Currency codes are case-insensitive. Every number is a decimal string, so no precision is lost in JSON. Derived rates keep 28 decimal places, and `result` is exactly `amount × rate`.
+Currency codes are case-insensitive. Every number is a decimal string, so no precision is lost in JSON.
+
+### Precision and rounding
+
+- **Published rates** in `/api/latest` without `base` are returned exactly as the ECB publishes them.
+- **Derived rates** (cross rates and rebased rates) are rounded to 6 significant figures, the convention EC 1103/97 uses for euro conversion rates. A fixed number of decimal places would erase tiny rates such as IDR → EUR (`0.000050115`).
+- **`result`** is computed from the unrounded cross rate, then rounded to the target currency's ISO 4217 minor unit: 0 decimals for ISK, JPY, and KRW, 2 for every other currency the ECB quotes. It may therefore differ slightly from `amount × rate`.
+- **Halves** round up (half-up, the commercial convention) by default. Set `CURRENCY_ROUNDING=half_even` for banker's rounding.
+
+The ECB publishes its reference rates for information only; they aren't transaction rates.
 
 ### `GET /health`
 
@@ -151,6 +161,7 @@ Settings come from environment variables or `.env`. See `.env.example`.
 | `REDIS_CACHE_DB` | The Redis database for the cache | `1` |
 | `CACHE_STORE` | `redis`, or `memory` for a single process | `memory` |
 | `ECB_URL` | The ECB daily feed | ECB's `eurofxref-daily.xml` |
+| `CURRENCY_ROUNDING` | How derived rates and amounts round halves: `half_up` or `half_even` | `half_up` |
 | `LOG_LEVEL` | The log level | `info` |
 
 ## How it works
@@ -159,7 +170,7 @@ Settings come from environment variables or `.env`. See `.env.example`.
 2. The schedule in `src/console/mod.rs` runs `rates:update` every day at 15:00 UTC, shortly after the ECB publishes.
 3. The handlers in `src/http/handlers/` read the cached rates and convert or rebase them with `ExchangeRates` (`src/support/exchange_rates.rs`).
 
-The ECB quotes every rate against EUR. To convert USD to JPY, the API divides the two EUR rates: `rate = (EUR → JPY) / (EUR → USD)`, then `result = amount × rate`.
+The ECB quotes every rate against EUR. To convert USD to JPY, the API divides the two EUR rates: `result = amount × (EUR → JPY) / (EUR → USD)`, rounded to whole yen.
 
 ## Project layout
 

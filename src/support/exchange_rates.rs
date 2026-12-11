@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+use std::str::FromStr;
 
+use bigdecimal::{BigDecimal, RoundingMode};
 use laravel::cache;
 use laravel::errors::Status;
 use laravel::numeric::Decimal;
@@ -9,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 const CACHE_KEY: &str = "exchange_rates:latest";
 
-// Derived rates keep the precision the original rust_decimal service returned...
-const SCALE: i64 = 28;
+// Quote derived rates to six significant figures, as EC 1103/97 does for euro conversion rates...
+const RATE_PRECISION: NonZeroU64 = NonZeroU64::new(6).unwrap();
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExchangeRates {
@@ -27,6 +30,36 @@ pub struct Conversion {
     pub result: Decimal,
     pub rate: Decimal,
     pub date: Date,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rounding {
+    /// Halves round away from zero, the commercial convention EC 1103/97 prescribes.
+    #[default]
+    HalfUp,
+    /// Halves round to the nearest even digit, also known as banker's rounding.
+    HalfEven,
+}
+
+impl FromStr for Rounding {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "half_up" => Ok(Self::HalfUp),
+            "half_even" => Ok(Self::HalfEven),
+            _ => Err("expected `half_up` or `half_even`".to_owned()),
+        }
+    }
+}
+
+impl From<Rounding> for RoundingMode {
+    fn from(rounding: Rounding) -> Self {
+        match rounding {
+            Rounding::HalfUp => Self::HalfUp,
+            Rounding::HalfEven => Self::HalfEven,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error, Status)]
@@ -52,24 +85,21 @@ impl ExchangeRates {
         cache::put(CACHE_KEY, self, 30.days()).await
     }
 
-    pub fn convert(&self, from: &str, to: &str, amount: Decimal) -> Result<Conversion, RateError> {
-        let rate = if from == to {
-            Decimal::from(1)
-        } else {
-            quotient(&self.rate(to)?, &self.rate(from)?)
-        };
+    pub fn convert(&self, from: &str, to: &str, amount: Decimal, rounding: Rounding) -> Result<Conversion, RateError> {
+        let from_rate = self.rate(from)?;
+        let to_rate = self.rate(to)?;
 
         Ok(Conversion {
             from: from.to_owned(),
             to: to.to_owned(),
-            result: (&amount * &rate).normalized(),
+            result: round_money(&(&amount * &to_rate / &from_rate), to, rounding),
             amount,
-            rate,
+            rate: round_rate(&(to_rate / from_rate), rounding),
             date: self.date,
         })
     }
 
-    pub fn rebase(&self, base: &str) -> Result<Self, RateError> {
+    pub fn rebase(&self, base: &str, rounding: Rounding) -> Result<Self, RateError> {
         if base == self.base {
             return Ok(self.clone());
         }
@@ -80,8 +110,11 @@ impl ExchangeRates {
             .rates
             .iter()
             .filter(|(currency, _)| *currency != base)
-            .map(|(currency, rate)| (currency.clone(), quotient(rate, &base_rate)))
-            .chain([(self.base.clone(), quotient(&Decimal::from(1), &base_rate))])
+            .map(|(currency, rate)| (currency.clone(), round_rate(&(rate / &base_rate), rounding)))
+            .chain([(
+                self.base.clone(),
+                round_rate(&(Decimal::from(1) / &base_rate), rounding),
+            )])
             .collect();
 
         Ok(Self {
@@ -103,6 +136,33 @@ impl ExchangeRates {
     }
 }
 
-fn quotient(dividend: &Decimal, divisor: &Decimal) -> Decimal {
-    (dividend / divisor).round(SCALE).normalized()
+fn round_rate(rate: &Decimal, rounding: Rounding) -> Decimal {
+    from_big(&to_big(rate).with_precision_round(RATE_PRECISION, rounding.into())).normalized()
+}
+
+fn round_money(amount: &Decimal, currency: &str, rounding: Rounding) -> Decimal {
+    from_big(&to_big(amount).with_scale_round(minor_units(currency), rounding.into()))
+}
+
+// ISO 4217 minor units; every other currency the ECB quotes uses two...
+fn minor_units(currency: &str) -> i64 {
+    match currency {
+        "ISK" | "JPY" | "KRW" => 0,
+        _ => 2,
+    }
+}
+
+// Laravel's Decimal only rounds half-even by decimal places, so round through its exact text form...
+fn to_big(value: &Decimal) -> BigDecimal {
+    value
+        .to_string()
+        .parse()
+        .expect("a Decimal prints as valid decimal text")
+}
+
+fn from_big(value: &BigDecimal) -> Decimal {
+    value
+        .to_plain_string()
+        .parse()
+        .expect("a BigDecimal prints as valid decimal text")
 }

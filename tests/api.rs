@@ -60,8 +60,8 @@ async fn latest_rates_may_use_another_base(app: Application) -> laravel::Result<
         .await
         .assert_ok()
         .assert_json_path("base", "USD")
-        .assert_json_path("rates.EUR", "0.9523809523809523809523809524")
-        .assert_json_path("rates.JPY", "150.6666666666666666666666666667")
+        .assert_json_path("rates.EUR", "0.952381")
+        .assert_json_path("rates.JPY", "150.667")
         .assert_json_missing_path("rates.USD");
 
     Ok(())
@@ -90,10 +90,38 @@ async fn amounts_are_converted_with_the_cross_rate(app: Application) -> laravel:
             "from": "USD",
             "to": "EUR",
             "amount": "100.50",
-            "result": "95.7142857142857142857142857162",
-            "rate": "0.9523809523809523809523809524",
+            "result": "95.71",
+            "rate": "0.952381",
             "date": "2024-12-04",
         }));
+
+    Ok(())
+}
+
+fn bankers_rounding() -> Application {
+    app::testing::configure()
+        .with_env("CURRENCY_ROUNDING", "half_even")
+        .create()
+}
+
+#[laravel::test]
+async fn halves_round_up_unless_configured_otherwise(app: Application) -> laravel::Result<()> {
+    store_rates().await?;
+
+    app.get("/api/convert?from=EUR&to=USD&amount=0.10")
+        .await
+        .assert_json_path("result", "0.11");
+
+    Ok(())
+}
+
+#[laravel::test(app = bankers_rounding)]
+async fn halves_may_be_configured_to_round_to_even(app: Application) -> laravel::Result<()> {
+    store_rates().await?;
+
+    app.get("/api/convert?from=EUR&to=USD&amount=0.10")
+        .await
+        .assert_json_path("result", "0.10");
 
     Ok(())
 }

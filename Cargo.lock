@@ -714,6 +714,7 @@ dependencies = [
 name = "currency-converter-api"
 version = "0.3.0"
 dependencies = [
+ "bigdecimal",
  "laravel-rust",
  "mimalloc",
  "quick-xml",
