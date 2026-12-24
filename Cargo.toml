@@ -10,7 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.3", default-features = false, features = ["redis"] }
+laravel-rust = { version = "0.5", default-features = false, features = ["redis"] }
 bigdecimal = "0.4"
 mimalloc = "0.1"
 quick-xml = { version = "0.38", features = ["serialize"] }

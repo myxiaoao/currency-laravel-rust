@@ -154,7 +154,7 @@ The service's name, version, and endpoints.
 
 ### Rate limiting
 
-Each client may send `API_RATE_LIMIT` requests a minute (60 by default) to `/api/*`. `/`, `/health`, and `/up` aren't limited. Every `/api` response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A client over the limit gets a `429` with a `Retry-After` header saying how many seconds to wait. The limit is a token bucket, so a client may burst through its allowance and then regains one request every `60 / API_RATE_LIMIT` seconds.
+Each client may send `API_RATE_LIMIT` requests a minute (60 by default) to `/api/*`. `/`, `/health`, and `/up` aren't limited. IPv6 clients in the same `/64` network share one limit. Every `/api` response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. A client over the limit gets a `429` with a `Retry-After` header saying how many seconds to wait. The limit is a token bucket, so a client may burst through its allowance and then regains one request every `60 / API_RATE_LIMIT` seconds.
 
 Clients are told apart by IP address. The counters live in the cache, so every instance sharing the same Redis (and `CACHE_PREFIX`) shares each client's allowance.
 
